@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# sigmaos-cpufreq — auto-cpufreq wrapper for SigmaOS.
+# Monitor, stats, and control for the auto-cpufreq daemon.
+# Inspired by auto-cpufreq's own monitor output and systemd service mgmt.
+# Complements sigmaos-power (profiles) with per-core frequency telemetry.
+#
+# Commands:
+#   sigmaos-cpufreq status     Daemon state + current governor/freqs
+#   sigmaos-cpufreq stats      CPU frequency/utilization history
+#   sigmaos-cpufreq monitor    Live monitor (auto-cpufreq --monitor)
+#   sigmaos-cpufreq start|stop|restart  Control auto-cpufreq.service
+#   sigmaos-cpufreq config     Show effective config values
+#   -h, --help                 Show this help
+#
+# Exit code: 0 ok, 1 usage, 2 auto-cpufreq missing.
+
+set -u
+PROG="sigmaos-cpufreq"
+SUDO="${SIGMAOS_SUDO:-sudo}"
+SYSTEMCTL="${SIGMAOS_SYSTEMCTL:-systemctl}"
+ACPF="${SIGMAOS_AUTO_CPUFREQ:-auto-cpufreq}"
+
+usage() {
+    cat <<EOF
+Usage: $PROG <command>
+
+  status     Service state + current CPU frequencies/governor
+  stats      Frequency & utilization snapshot
+  monitor    Live monitor stream (Ctrl-C to stop)
+  start|stop|restart   Control auto-cpufreq.service
+  config     Effective config values
+  -h, --help Show this help
+EOF
+}
+
+have_acpf() {
+    command -v "$ACPF" >/dev/null 2>&1 || {
+        echo "$PROG: auto-cpufreq not installed (sudo pacman -S auto-cpufreq)" >&2; return 2; }
+}
+
+cmd_status() {
+    have_acpf || return 2
+    echo "Service: $($SYSTEMCTL is-active auto-cpufreq.service 2>/dev/null || echo inactive)"
+    pgrep -f auto-cpufreq >/dev/null && echo "Process: running" || echo "Process: not running"
+    echo
+    echo "== Current frequencies =="
+    grep MHz /proc/cpuinfo | awk '{print $4}' | sort -n | uniq -c | head -10
+    echo
+    echo "== Governor =="
+    cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null | sed 's/^/  /' || echo "  (no cpufreq driver)"
+}
+
+cmd_stats() {
+    have_acpf || return 2
+    echo "== Frequency distribution =="
+    grep MHz /proc/cpuinfo | awk '{print int($4/100)*100}' | sort -n | uniq -c
+    echo
+    echo "== Load =="
+    uptime | sed 's/^/  /'
+}
+
+cmd_monitor() {
+    have_acpf || return 2
+    "$ACPF" --monitor 2>/dev/null || "$ACPF" -m
+}
+
+cmd_ctl() {
+    have_acpf || return 2
+    local verb="$1"
+    "$SUDO" "$SYSTEMCTL" "$verb" auto-cpufreq.service && echo "auto-cpufreq $verb ok"
+}
+
+cmd_config() {
+    have_acpf || return 2
+    for f in /etc/auto-cpufreq.conf "$HOME/.config/auto-cpufreq.conf"; do
+        [[ -f "$f" ]] && { echo "== $f =="; grep -vE '^\s*#|^\s*$' "$f" | head -25; break; }
+    done
+}
+
+case "${1:-status}" in
+    status)   cmd_status ;;
+    stats)    cmd_stats ;;
+    monitor)  cmd_monitor ;;
+    start|stop|restart) cmd_ctl "$1" ;;
+    config)   cmd_config ;;
+    -h|--help|help) usage; exit 0 ;;
+    "")       cmd_status ;;
+    *) echo "$PROG: unknown command: $1" >&2; usage >&2; exit 1 ;;
+esac
