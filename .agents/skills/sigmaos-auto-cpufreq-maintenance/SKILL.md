@@ -1,6 +1,6 @@
 ---
 name: sigmaos-auto-cpufreq-maintenance
-description: Maintain SigmaOS-auto-cpufreq (sigmaos): auto-cpufreq wrapper — daemon status, freq stats, monitor, service control.
+description: "Maintain SigmaOS-auto-cpufreq (sigmaos): auto-cpufreq wrapper — daemon status, freq stats, monitor, service control."
 ---
 
 # SigmaOS-auto-cpufreq Maintenance & Parity Skill
